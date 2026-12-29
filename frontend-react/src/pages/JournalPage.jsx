@@ -3,7 +3,7 @@ import { api } from '../services/api';
 import { JournalIcon, CheckIcon, LinkIcon } from '../components/Icons';
 import { ConfirmModal } from '../components/ConfirmModal';
 
-export function JournalPage({ onJournalSaved, onExit }) {
+export function JournalPage({ onJournalSaved, onExit, onDirtyChange }) {
   const getTodayDate = () => new Date().toISOString().slice(0, 10);
 
   const [currentDate, setCurrentDate] = useState(getTodayDate());
@@ -14,63 +14,58 @@ export function JournalPage({ onJournalSaved, onExit }) {
   
   const [allNotesList, setAllNotesList] = useState([]);
   const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loadedDate, setLoadedDate] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState('saved'); // 'saved' | 'saving' | 'dirty' | 'error'
   const [errorMessage, setErrorMessage] = useState('');
   const [showExitConfirm, setShowExitConfirm] = useState(false);
-
-  // Load entry for current date, notes for linking, and history
-  const loadData = async (date) => {
-    try {
-      setLoading(true);
-      setErrorMessage('');
-      const [entryRes, histRes, notesRes] = await Promise.all([
-        api.getJournalEntry(date),
-        api.getJournalHistory(),
-        api.getNotes()
-      ]);
-
-      const entryContent = entryRes.entry?.content || '';
-      const entryLinked = entryRes.entry?.linkedNoteIds || [];
-
-      setContent(entryContent);
-      setInitialContent(entryContent);
-      setLinkedNoteIds(entryLinked);
-      setInitialLinkedNoteIds(entryLinked);
-      setSaveStatus('saved');
-      setHistory(histRes.history || []);
-      setAllNotesList(notesRes.notes || []);
-    } catch (err) {
-      setErrorMessage(err.message || 'Failed to load journal entry.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [pendingDate, setPendingDate] = useState(null);
+  const isDirty = content !== initialContent ||
+    JSON.stringify(linkedNoteIds) !== JSON.stringify(initialLinkedNoteIds);
+  const ready = loadedDate === currentDate;
 
   useEffect(() => {
-    loadData(currentDate);
+    let active = true;
+    setErrorMessage('');
+    Promise.all([api.getJournalEntry(currentDate), api.getJournalHistory(), api.getNotes()])
+      .then(([entryRes, histRes, notesRes]) => {
+        if (!active) return;
+        const entryContent = entryRes.entry?.content || '';
+        const entryLinked = entryRes.entry?.linkedNoteIds || [];
+        setContent(entryContent);
+        setInitialContent(entryContent);
+        setLinkedNoteIds(entryLinked);
+        setInitialLinkedNoteIds(entryLinked);
+        setSaveStatus('saved');
+        setHistory(histRes.history || []);
+        setAllNotesList(notesRes.notes || []);
+        setLoadedDate(currentDate);
+      })
+      .catch(err => {
+        if (active) setErrorMessage(err.message || 'Failed to load journal entry.');
+      });
+    return () => { active = false; };
   }, [currentDate]);
 
-  // Track unsaved dirty state
   useEffect(() => {
-    const isDirty =
-      content !== initialContent ||
-      JSON.stringify(linkedNoteIds) !== JSON.stringify(initialLinkedNoteIds);
+    onDirtyChange?.(isDirty && ready);
+    if (ready) setSaveStatus(isDirty ? 'dirty' : 'saved');
+  }, [isDirty, ready, onDirtyChange]);
 
-    if (isDirty) {
-      setSaveStatus('dirty');
-    } else {
-      if (saveStatus !== 'saving') {
-        setSaveStatus('saved');
-      }
-    }
-  }, [content, initialContent, linkedNoteIds, initialLinkedNoteIds]);
+  useEffect(() => {
+    if (!isDirty || !ready) return;
+    const protectEdits = event => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', protectEdits);
+    return () => window.removeEventListener('beforeunload', protectEdits);
+  }, [isDirty, ready]);
 
   const handleDateChange = (newDate) => {
-    if (newDate) {
-      setCurrentDate(newDate);
-    }
+    if (!newDate || newDate === currentDate || isSaving) return;
+    if (isDirty && ready) setPendingDate(newDate);
+    else setCurrentDate(newDate);
   };
 
   const handleStepDay = (delta) => {
@@ -79,7 +74,7 @@ export function JournalPage({ onJournalSaved, onExit }) {
     const yyyy = d.getFullYear();
     const mm = String(d.getMonth() + 1).padStart(2, '0');
     const dd = String(d.getDate()).padStart(2, '0');
-    setCurrentDate(`${yyyy}-${mm}-${dd}`);
+    handleDateChange(`${yyyy}-${mm}-${dd}`);
   };
 
   const handleToggleLinkedNote = (noteId) => {
@@ -91,23 +86,22 @@ export function JournalPage({ onJournalSaved, onExit }) {
   };
 
   const handleSave = async () => {
-    if (isSaving) return;
+    if (isSaving || !ready) return;
 
     try {
       setIsSaving(true);
       setSaveStatus('saving');
       setErrorMessage('');
 
-      await api.saveJournalEntry(currentDate, content, linkedNoteIds);
+      const { entry } = await api.saveJournalEntry(currentDate, content, linkedNoteIds);
 
       setInitialContent(content);
       setInitialLinkedNoteIds(linkedNoteIds);
       setSaveStatus('saved');
       setIsSaving(false);
 
-      // Refresh history list immediately
-      const histRes = await api.getJournalHistory();
-      setHistory(histRes.history || []);
+      setHistory(items => [entry, ...items.filter(item => item.entryDate !== entry.entryDate)]
+        .sort((a, b) => b.entryDate.localeCompare(a.entryDate)));
 
       // Notify parent to refresh dashboard statistics immediately and show toast
       if (onJournalSaved) {
@@ -125,11 +119,7 @@ export function JournalPage({ onJournalSaved, onExit }) {
   };
 
   const handleExitAttempt = () => {
-    const isDirty =
-      content !== initialContent ||
-      JSON.stringify(linkedNoteIds) !== JSON.stringify(initialLinkedNoteIds);
-
-    if (isDirty) {
+    if (isDirty && ready) {
       setShowExitConfirm(true);
     } else if (onExit) {
       onExit();
@@ -191,7 +181,7 @@ export function JournalPage({ onJournalSaved, onExit }) {
               id="journal-jump-today-btn"
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => setCurrentDate(getTodayDate())}
+              onClick={() => handleDateChange(getTodayDate())}
               style={{ fontSize: 12, color: 'var(--color-primary-hover)' }}
             >
               Jump to Today
@@ -235,7 +225,7 @@ export function JournalPage({ onJournalSaved, onExit }) {
             type="button"
             className="btn btn-primary btn-sm"
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={isSaving || !ready}
           >
             <CheckIcon size={14} />
             <span>{isSaving ? 'Saving...' : 'Save Entry'}</span>
@@ -250,7 +240,7 @@ export function JournalPage({ onJournalSaved, onExit }) {
       )}
 
       {/* Main Journal Layout: Editor + History Drawer */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 280px', gap: 20 }}>
+      <div className="journal-layout">
         {/* Distraction-free Editor */}
         <div className="card" style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -264,6 +254,8 @@ export function JournalPage({ onJournalSaved, onExit }) {
 
           <textarea
             id="journal-content-textarea"
+            aria-label="Journal entry"
+            disabled={!ready || isSaving}
             className="textarea-input"
             placeholder="Write your daily thoughts, milestones, obstacles, and reflections here..."
             value={content}
@@ -305,6 +297,8 @@ export function JournalPage({ onJournalSaved, onExit }) {
                       type="button"
                       id={`journal-link-note-${nid}`}
                       className={`btn btn-sm ${isLinked ? 'btn-primary' : 'btn-secondary'}`}
+                      disabled={!ready || isSaving}
+                      aria-pressed={isLinked}
                       onClick={() => handleToggleLinkedNote(nid)}
                       style={{ fontSize: 12 }}
                     >
@@ -333,11 +327,14 @@ export function JournalPage({ onJournalSaved, onExit }) {
               {history.map((h) => {
                 const isActive = h.entryDate === currentDate;
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={h.entryDate}
                     id={`journal-history-${h.entryDate}`}
-                    onClick={() => setCurrentDate(h.entryDate)}
+                    disabled={isSaving}
+                    onClick={() => handleDateChange(h.entryDate)}
                     style={{
+                      textAlign: 'left',
                       padding: '10px 12px',
                       borderRadius: 'var(--radius-sm)',
                       backgroundColor: isActive ? 'var(--color-primary-soft)' : 'var(--color-surface-raised)',
@@ -363,7 +360,7 @@ export function JournalPage({ onJournalSaved, onExit }) {
                     }}>
                       {h.content || 'Empty entry'}
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -373,17 +370,20 @@ export function JournalPage({ onJournalSaved, onExit }) {
 
       {/* Discard Unsaved Changes Modal */}
       <ConfirmModal
-        isOpen={showExitConfirm}
+        isOpen={showExitConfirm || Boolean(pendingDate)}
         title="Unsaved Changes"
-        message="You have unsaved edits in today's journal entry. Are you sure you want to exit without saving?"
-        confirmText="Discard and Exit"
+        message="Your edits to this journal entry will be lost."
+        confirmText="Discard changes"
         cancelText="Keep Editing"
         isDanger={true}
         onConfirm={() => {
           setShowExitConfirm(false);
-          if (onExit) onExit();
+          if (pendingDate) {
+            setCurrentDate(pendingDate);
+            setPendingDate(null);
+          } else if (onExit) onExit();
         }}
-        onCancel={() => setShowExitConfirm(false)}
+        onCancel={() => { setShowExitConfirm(false); setPendingDate(null); }}
       />
     </div>
   );

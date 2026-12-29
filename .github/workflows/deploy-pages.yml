@@ -36,6 +36,8 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+        env:
+          VAULT_BASE_PATH: /Multi-Vault-New-Version/
         working-directory: frontend-react
 
       - name: Upload Pages artifact

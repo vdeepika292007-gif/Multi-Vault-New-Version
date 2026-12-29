@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { GraphIcon, JournalIcon, NotesIcon } from '../components/Icons';
+import { MindWorld } from '../components/MindWorld';
 import { useAuth } from '../context/AuthContext';
 
 export function AuthPage() {
-  const { login, register } = useAuth();
+  const { login, register, openDemo } = useAuth();
   const [isRegister, setIsRegister] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -31,24 +33,31 @@ export function AuthPage() {
     }
   };
 
-  const handleDemoFill = () => {
-    setEmail('vaultkeeper@multivault.app');
-    setPassword('vaultPass2026!');
-    if (isRegister) {
-      setName('Vault Keeper');
+  const handleDemo = async () => {
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      await openDemo();
+    } catch (error) {
+      setErrorMsg(error.message);
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div style={{
-      minHeight: '100vh',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: 'var(--color-bg)',
-      padding: 20
-    }}>
-      <div className="card" style={{ width: '100%', maxWidth: 420, padding: 32 }}>
+    <div className="auth-layout">
+      <section className="auth-intro">
+        <MindWorld className="auth-world" />
+        <h1>A home for your ideas.</h1>
+        <p>Capture notes, make time to reflect, and follow the connections as your vault grows.</p>
+        <div className="auth-features">
+          <span><NotesIcon size={16} /> Notes</span>
+          <span><JournalIcon size={16} /> Daily journal</span>
+          <span><GraphIcon size={16} /> Knowledge graph</span>
+        </div>
+      </section>
+      <div className="card auth-card">
         {/* Wordmark Header */}
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
           <div style={{
@@ -129,6 +138,7 @@ export function AuthPage() {
             <label className="form-label" htmlFor="auth-email-input">Email Address</label>
             <input
               id="auth-email-input"
+            autoComplete="email"
               type="email"
               className="input-text"
               placeholder="name@example.com"
@@ -142,6 +152,7 @@ export function AuthPage() {
             <label className="form-label" htmlFor="auth-password-input">Password</label>
             <input
               id="auth-password-input"
+            autoComplete={isRegister ? 'new-password' : 'current-password'}
               type="password"
               className="input-text"
               placeholder="••••••••"
@@ -169,11 +180,13 @@ export function AuthPage() {
             id="auth-demo-btn"
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={handleDemoFill}
+            onClick={handleDemo}
+            disabled={loading}
             style={{ fontSize: 12, color: 'var(--color-primary-hover)' }}
           >
-            Fill Demo Credentials
+            Explore the demo vault
           </button>
+          <p className="auth-demo-caption">Sample notes and edits are stored in this browser.</p>
         </div>
       </div>
     </div>

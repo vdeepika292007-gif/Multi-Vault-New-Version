@@ -3,7 +3,7 @@ import { api } from '../services/api';
 import { TrashIcon, CheckIcon, PlusIcon, CloseIcon, LinkIcon, ExternalLinkIcon } from '../components/Icons';
 import { ConfirmModal } from '../components/ConfirmModal';
 
-export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
+export function NoteEditorPage({ noteId, onBack, onNoteSaved, onDirtyChange }) {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [resourceUrl, setResourceUrl] = useState('');
@@ -25,8 +25,9 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
   });
   
   const [isDirty, setIsDirty] = useState(false);
+  const [noteReady, setNoteReady] = useState(!noteId || noteId === 'new');
   const [isSaving, setIsSaving] = useState(false);
-  const [saveStatus, setSaveStatus] = useState('saved'); // 'saved' | 'saving' | 'dirty' | 'error'
+  const [saveStatus, setSaveStatus] = useState(noteId === 'new' ? 'dirty' : 'saved'); // 'saved' | 'saving' | 'dirty' | 'error'
   const [errorMessage, setErrorMessage] = useState('');
   const [createdAt, setCreatedAt] = useState(null);
   const [updatedAt, setUpdatedAt] = useState(null);
@@ -71,20 +72,7 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
             linkedNoteIds: n.linkedNoteIds || []
           });
           setSaveStatus('saved');
-        } else {
-          setTitle('');
-          setContent('');
-          setResourceUrl('');
-          setTags([]);
-          setLinkedNoteIds([]);
-          setInitialData({
-            title: '',
-            content: '',
-            resourceUrl: '',
-            tags: [],
-            linkedNoteIds: []
-          });
-          setSaveStatus('dirty');
+          setNoteReady(true);
         }
       } catch (err) {
         if (isMounted) {
@@ -109,10 +97,21 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
       JSON.stringify(linkedNoteIds) !== JSON.stringify(initialData.linkedNoteIds);
 
     setIsDirty(dirty);
+    onDirtyChange?.(dirty);
     if (dirty && saveStatus === 'saved') {
       setSaveStatus('dirty');
     }
   }, [title, content, resourceUrl, tags, linkedNoteIds, initialData]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = event => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isDirty]);
 
   // Tag management
   const handleAddTag = (e) => {
@@ -156,7 +155,7 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
       return;
     }
 
-    if (isSaving) return; // Prevent duplicate submissions
+    if (isSaving || !noteReady) return; // Prevent duplicate submissions
 
     try {
       setIsSaving(true);
@@ -298,7 +297,8 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
               type="button"
               className="btn btn-danger btn-sm"
               onClick={() => setShowDeleteModal(true)}
-              title="Delete Note"
+              disabled={!noteReady || isSaving}
+            title="Delete Note"
             >
               <TrashIcon size={14} />
               <span>Delete</span>
@@ -320,7 +320,7 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
             type="button"
             className="btn btn-primary btn-sm"
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={isSaving || !noteReady}
           >
             <CheckIcon size={14} />
             <span>{isSaving ? 'Saving...' : 'Save & Exit'}</span>
@@ -335,7 +335,7 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
       )}
 
       {/* Editor Body */}
-      <div className="card" style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <fieldset disabled={!noteReady || isSaving} className="card editor-fields" style={{ padding: 28, display: 'flex', flexDirection: 'column', gap: 20 }}>
         {/* Title Input */}
         <div>
           <label className="form-label" htmlFor="editor-title-input" style={{ marginBottom: 4, display: 'block' }}>
@@ -400,7 +400,7 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
 
         {/* Tags Section */}
         <div>
-          <label className="form-label" style={{ marginBottom: 6, display: 'block' }}>
+          <label htmlFor="editor-tag-input" className="form-label" style={{ marginBottom: 6, display: 'block' }}>
             Tags (optional)
           </label>
 
@@ -512,6 +512,7 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
               borderRadius: 'var(--radius-sm)'
             }}
           />
+          <p className="editor-link-help">Use <code>[[Note title]]</code> to link to another note from the body.</p>
         </div>
 
         {/* Related Notes Connections (Knowledge Graph Links) */}
@@ -571,7 +572,7 @@ export function NoteEditorPage({ noteId, onBack, onNoteSaved }) {
             <span>Last Modified: {new Date(updatedAt).toLocaleString()}</span>
           </div>
         )}
-      </div>
+      </fieldset>
 
       {/* Discard Unsaved Changes Modal */}
       <ConfirmModal

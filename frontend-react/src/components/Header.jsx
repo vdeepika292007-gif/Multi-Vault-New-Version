@@ -1,7 +1,7 @@
 import React from 'react';
 import { MenuIcon, SearchIcon, PlusIcon } from './Icons';
 
-export function Header({ title, onOpenSidebar, onNewNote, searchQuery, setSearchQuery, onSearchSubmit }) {
+export function Header({ title, onOpenSidebar, sidebarOpen, onNewNote, searchQuery, setSearchQuery, onSearchSubmit }) {
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && onSearchSubmit) {
       onSearchSubmit();
@@ -10,36 +10,29 @@ export function Header({ title, onOpenSidebar, onNewNote, searchQuery, setSearch
 
   return (
     <header className="app-header" id="app-header">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+      <div className="header-title">
         <button
           id="mobile-menu-toggle"
           className="btn btn-ghost btn-sm"
           onClick={onOpenSidebar}
-          aria-label="Toggle navigation menu"
+          aria-label="Open navigation menu"
+          aria-expanded={sidebarOpen}
+          aria-controls="main-sidebar"
           style={{ padding: 6 }}
         >
           <MenuIcon size={20} />
         </button>
-        <h1 style={{ fontSize: 20, margin: 0, fontWeight: 600 }}>{title}</h1>
+        <h1>{title}</h1>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div className="header-actions">
         {/* Global Search Bar */}
-        <div style={{ position: 'relative', width: 260 }}>
-          <SearchIcon
-            size={16}
-            color="var(--color-text-muted)"
-            style={{
-              position: 'absolute',
-              left: 10,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              pointerEvents: 'none'
-            }}
-          />
+        <div className="header-search">
+          <SearchIcon size={16} color="var(--color-text-muted)" />
           <input
             id="global-search-input"
-            type="text"
+            type="search"
+            aria-label="Search the vault"
             className="input-text"
             placeholder="Search vault..."
             value={searchQuery || ''}
@@ -56,14 +49,15 @@ export function Header({ title, onOpenSidebar, onNewNote, searchQuery, setSearch
         </div>
 
         {/* Quick New Note Button */}
-        <button
+        {onNewNote && <button
           id="header-new-note-btn"
+          aria-label="New note"
           className="btn btn-primary btn-sm"
           onClick={onNewNote}
         >
           <PlusIcon size={14} />
-          <span style={{ display: 'inline-block' }}>New Note</span>
-        </button>
+          <span>New note</span>
+        </button>}
       </div>
     </header>
   );

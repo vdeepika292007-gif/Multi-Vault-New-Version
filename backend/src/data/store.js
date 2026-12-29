@@ -1,35 +1,19 @@
 const fs = require('fs');
-const path = require('path');
 const crypto = require('crypto');
-const { dbState } = require('../config/db');
+const { dbState, embeddedFile } = require('../config/db');
 const User = require('../models/User');
 const Note = require('../models/Note');
 const JournalEntry = require('../models/JournalEntry');
 
-const DB_FILE = path.join(__dirname, '..', '..', 'data', 'multivault_db.json');
-
-// Helper for embedded storage
 function readEmbeddedData() {
-  try {
-    if (!fs.existsSync(DB_FILE)) {
-      const initial = { users: [], notes: [], journal: [] };
-      fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), 'utf-8');
-      return initial;
-    }
-    const raw = fs.readFileSync(DB_FILE, 'utf-8');
-    return JSON.parse(raw);
-  } catch (err) {
-    console.error('Error reading embedded db:', err);
-    return { users: [], notes: [], journal: [] };
-  }
+  if (!fs.existsSync(embeddedFile)) return { users: [], notes: [], journal: [] };
+  return JSON.parse(fs.readFileSync(embeddedFile, 'utf-8'));
 }
 
 function writeEmbeddedData(data) {
-  try {
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
-  } catch (err) {
-    console.error('Error writing embedded db:', err);
-  }
+  const temporaryFile = `${embeddedFile}.tmp`;
+  fs.writeFileSync(temporaryFile, JSON.stringify(data, null, 2), 'utf-8');
+  fs.renameSync(temporaryFile, embeddedFile);
 }
 
 function normalizeTag(tag) {
@@ -86,7 +70,7 @@ async function findUserById(id) {
   const data = readEmbeddedData();
   const u = data.users.find(u => u._id === id || u.id === id);
   if (!u) return null;
-  const { passwordHash, ...rest } = u;
+  const { passwordHash, aiNextRequestAt, ...rest } = u;
   return rest;
 }
 
@@ -142,6 +126,25 @@ async function updateUserPreferences(userId, preferences) {
   user.updatedAt = new Date().toISOString();
   writeEmbeddedData(data);
   return user.preferences;
+}
+
+async function reserveAiRequest(userId, cooldownMs) {
+  const now = Date.now();
+  const next = new Date(now + cooldownMs);
+  if (dbState.mode === 'mongodb') {
+    const result = await User.updateOne(
+      { _id: userId, $or: [{ aiNextRequestAt: { $exists: false } }, { aiNextRequestAt: { $lte: new Date(now) } }] },
+      { $set: { aiNextRequestAt: next } },
+      { timestamps: false }
+    );
+    return result.modifiedCount === 1;
+  }
+  const data = readEmbeddedData();
+  const user = data.users.find(item => (item._id || item.id) === userId);
+  if (!user || Date.parse(user.aiNextRequestAt) > now) return false;
+  user.aiNextRequestAt = next.toISOString();
+  writeEmbeddedData(data);
+  return true;
 }
 
 // ---------------- NOTE OPERATIONS ----------------
@@ -301,7 +304,7 @@ async function updateNote(userId, noteId, updates) {
     return await Note.findOneAndUpdate(
       { _id: noteId, userId },
       { $set: cleanUpdates },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
   }
 
@@ -417,7 +420,7 @@ async function upsertJournalEntry(userId, entryDate, content, linkedNoteIds = []
     return await JournalEntry.findOneAndUpdate(
       { userId, entryDate },
       { $set: { content: content || '', linkedNoteIds: cleanLinked } },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { returnDocument: 'after', upsert: true, runValidators: true, setDefaultsOnInsert: true }
     );
   }
 
@@ -491,321 +494,30 @@ async function getDashboardMetrics(userId) {
 }
 
 // Helpers for dynamic knowledge graph relationship detection
-const COMMON_STOP_WORDS = new Set([
-  'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'any', 'can', 'had', 'her', 'was', 'one', 'our', 'out', 'day', 'get', 'has', 'him', 'his', 'how', 'man', 'new', 'now', 'old', 'see', 'two', 'way', 'who', 'boy', 'did', 'its', 'let', 'put', 'say', 'she', 'too', 'use', 'with', 'from', 'this', 'that', 'have', 'what', 'some', 'note', 'notes', 'tags'
-]);
-
-function escapeRegex(string) {
-  return string.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
-}
-
-function cleanNoteTitle(title) {
-  if (!title || typeof title !== 'string') return '';
-  return title
-    .replace(/\s*(?:copy\s*(?:title|content|code|note)?|\(?copy\)?)$/i, '')
-    .replace(/^[#\s]+/, '')
-    .trim();
-}
-
-function isMeaningfulTitle(title) {
-  if (!title || typeof title !== 'string') return false;
-  const clean = cleanNoteTitle(title);
-  if (clean.length < 2) return false;
-  if (clean.length === 2) {
-    // Recognize uppercase acronyms like AI, ML, UI, UX, OS, DB
-    return clean === clean.toUpperCase() && !COMMON_STOP_WORDS.has(clean.toLowerCase());
-  }
-  const words = clean.split(/\s+/);
-  if (words.length === 1 && COMMON_STOP_WORDS.has(words[0].toLowerCase())) {
-    return false;
-  }
-  return true;
-}
-
-function getTitleCandidates(title) {
-  if (!title || typeof title !== 'string') return [];
-  const clean = cleanNoteTitle(title);
-  if (!clean || !isMeaningfulTitle(clean)) return [];
-
-  const candidates = new Set();
-  candidates.add(clean);
-
-  // 1. Strip common qualification suffixes (e.g., "Fundamentals", "Explained", "Basics", "Overview", "Notes")
-  const stripped = clean.replace(
-    /\s+(?:fundamentals|explained|basics|overview|introduction|guide|notes|tutorial|cheatsheet|handbook|reference|concepts|principles)\b/gi,
-    ''
-  ).trim();
-  if (stripped && isMeaningfulTitle(stripped) && stripped !== clean) {
-    candidates.add(stripped);
-  }
-
-  // 2. Subtitle prefix before colon or hyphen (e.g. "Topic: Subtitle" -> "Topic")
-  const prefix = clean.split(/[:\-–—]/)[0].trim();
-  if (prefix && isMeaningfulTitle(prefix) && prefix !== clean) {
-    candidates.add(prefix);
-  }
-
-  // 3. Recognized uppercase abbreviations for multi-word titles (e.g. "Artificial Intelligence" -> "AI")
-  const words = clean.split(/\s+/).filter(w => !COMMON_STOP_WORDS.has(w.toLowerCase()));
-  if (words.length >= 2 && words.length <= 3) {
-    const acronym = words.map(w => w[0].toUpperCase()).join('');
-    if (acronym.length === 2 && ['AI', 'ML', 'DL', 'NN', 'CV', 'NLP', 'RL', 'OS', 'UI', 'UX', 'DB', 'IP', 'QA'].includes(acronym)) {
-      candidates.add(acronym);
-    }
-  }
-
-  return Array.from(candidates);
-}
-
-function findContentMention(sourceContent, targetTitle) {
-  if (!sourceContent || typeof sourceContent !== 'string') return null;
-  const candidates = getTitleCandidates(targetTitle);
-  for (const cand of candidates) {
-    const isAcronym = cand.length <= 4 && cand === cand.toUpperCase() && !cand.includes(' ');
-    const pattern = isAcronym
-      ? new RegExp('(^|\\W)' + cand + '($|\\W)')
-      : new RegExp('(^|\\W)' + escapeRegex(cand) + '($|\\W)', 'i');
-    if (pattern.test(sourceContent)) {
-      return cand;
-    }
-  }
-  return null;
-}
-
-function extractWikilinks(content) {
-  if (!content || typeof content !== 'string') return [];
-  const matches = [];
-  const wikiRegex = /\[\[(.*?)(?:\|.*?)?\]\]/g;
-  let m;
-  while ((m = wikiRegex.exec(content)) !== null) {
-    const target = m[1].trim();
-    if (target) matches.push(target.toLowerCase());
-  }
-  return matches;
-}
-
-// ---------------- KNOWLEDGE GRAPH ----------------
-async function getGraphData(userId, filters = {}) {
-  let rawNotes = [];
+async function getGraphData(userId, filters = {}, options = {}) {
+  const { buildKnowledgeGraph } = await import('../../../shared/knowledgeGraph.mjs');
+  let notes;
+  let user;
   if (dbState.mode === 'mongodb') {
-    rawNotes = await Note.find({ userId }).select('_id title content resourceUrl tags linkedNoteIds createdAt updatedAt');
+    [notes, user] = await Promise.all([
+      Note.find({ userId }).select('_id title content resourceUrl tags linkedNoteIds createdAt updatedAt').lean(),
+      User.findById(userId).select('preferences').lean()
+    ]);
   } else {
     const data = readEmbeddedData();
-    rawNotes = data.notes.filter(n => String(n.userId) === String(userId));
+    notes = data.notes.filter(note => String(note.userId) === String(userId));
+    user = data.users.find(item => String(item._id || item.id) === String(userId));
   }
-
-  // Load user preferences for default graph settings if not explicitly passed
-  let userPrefSharedTags = true;
-  if (dbState.mode === 'mongodb') {
-    try {
-      const u = await User.findById(userId).select('preferences');
-      if (u?.preferences?.graphShowSharedTags !== undefined) {
-        userPrefSharedTags = Boolean(u.preferences.graphShowSharedTags);
-      }
-    } catch (e) {}
-  } else {
-    const data = readEmbeddedData();
-    const u = data.users.find(u => u._id === userId || u.id === userId);
-    if (u?.preferences?.graphShowSharedTags !== undefined) {
-      userPrefSharedTags = Boolean(u.preferences.graphShowSharedTags);
-    }
-  }
-
-  const activeFilters = {
-    explicit: filters.explicit !== undefined ? Boolean(filters.explicit) : true,
-    contentMentions: filters.contentMentions !== undefined ? Boolean(filters.contentMentions) : true,
-    sharedTags: filters.sharedTags !== undefined ? Boolean(filters.sharedTags) : userPrefSharedTags
-  };
-
-  // 1. Build standardized nodes array representing user's actual saved notes
-  const nodes = rawNotes.map(n => {
-    const id = String(n._id || n.id);
-    const rawLinked = Array.isArray(n.linkedNoteIds) ? n.linkedNoteIds : [];
-    const linkedNoteIds = rawLinked.map(target => String(target._id || target.id || target)).filter(Boolean);
-    const tags = normalizeTags(n.tags);
-
-    return {
-      id,
-      title: n.title ? cleanNoteTitle(n.title) : 'Untitled Note',
-      rawTitle: n.title || 'Untitled Note',
-      content: n.content || '',
-      resourceUrl: n.resourceUrl ? n.resourceUrl.trim() : '',
-      tags,
-      linkedNoteIds,
-      createdAt: n.createdAt,
-      updatedAt: n.updatedAt,
-      linkCount: 0
-    };
+  return buildKnowledgeGraph(notes, filters, normalizeTags, {
+    ...options,
+    defaultSharedTags: user?.preferences?.graphShowSharedTags !== false
   });
-
-  const nodeMap = new Map();
-  nodes.forEach(n => nodeMap.set(n.id, n));
-
-  const allEdges = [];
-  const edgeSet = new Set();
-  const counts = {
-    explicit: 0,
-    contentMentions: 0,
-    sharedTags: 0,
-    total: 0
-  };
-
-  // 2. Dynamically evaluate relationships across all unique node pairs (O(N^2) for user vault)
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const nodeA = nodes[i];
-      const nodeB = nodes[j];
-      const key = [nodeA.id, nodeB.id].sort().join('--');
-
-      if (edgeSet.has(key)) continue;
-
-      const reasons = [];
-      let sharedTags = [];
-
-      // Rule A: Explicit note-to-note reference in linkedNoteIds
-      const isExplicit =
-        nodeA.linkedNoteIds.includes(nodeB.id) ||
-        nodeB.linkedNoteIds.includes(nodeA.id);
-      if (isExplicit) {
-        reasons.push({ type: 'explicit', label: 'Explicit note link' });
-      }
-
-      // Rule B: Obsidian-style [[Wikilinks]] in content
-      const aWikis = extractWikilinks(nodeA.content);
-      const bWikis = extractWikilinks(nodeB.content);
-      const bCandidates = getTitleCandidates(nodeB.rawTitle || nodeB.title).map(c => c.toLowerCase());
-      const aCandidates = getTitleCandidates(nodeA.rawTitle || nodeA.title).map(c => c.toLowerCase());
-      const isWikiLinked =
-        aWikis.some(w => bCandidates.includes(w) || w === nodeB.id.toLowerCase()) ||
-        bWikis.some(w => aCandidates.includes(w) || w === nodeA.id.toLowerCase());
-      if (isWikiLinked) {
-        reasons.push({ type: 'explicit', label: 'Wikilink [[cross-reference]]' });
-      }
-
-      // Rule C: Meaningful title mentions on word boundaries in content
-      const mentionInA = findContentMention(nodeA.content, nodeB.rawTitle || nodeB.title);
-      const mentionInB = findContentMention(nodeB.content, nodeA.rawTitle || nodeA.title);
-      if (mentionInA) {
-        reasons.push({ type: 'content-mention', label: `Mentioned "${mentionInA}" in content` });
-      } else if (mentionInB) {
-        reasons.push({ type: 'content-mention', label: `Mentioned "${mentionInB}" in content` });
-      }
-
-      // Rule D: Shared normalized tags
-      const tagsA = new Set(nodeA.tags || []);
-      const commonTags = (nodeB.tags || []).filter(t => tagsA.has(t));
-      if (commonTags.length > 0) {
-        sharedTags = commonTags;
-        reasons.push({
-          type: 'shared-tag',
-          label: `Shared tags: #${commonTags.join(', #')}`,
-          sharedTags: commonTags
-        });
-      }
-
-      // Rule E: Shared external reference URL
-      const urlA = (nodeA.resourceUrl || '').toLowerCase();
-      const urlB = (nodeB.resourceUrl || '').toLowerCase();
-      if (urlA && urlB && urlA === urlB) {
-        reasons.push({
-          type: 'shared-resource',
-          label: `Shared reference URL: ${nodeA.resourceUrl}`
-        });
-      }
-
-      // If one or more genuine relationships exist, form an edge
-      if (reasons.length > 0) {
-        edgeSet.add(key);
-        counts.total++;
-
-        const availableTypes = reasons.map(r => r.type);
-        if (availableTypes.includes('explicit')) counts.explicit++;
-        if (availableTypes.includes('content-mention')) counts.contentMentions++;
-        if (availableTypes.some(t => t === 'shared-tag' || t === 'shared-resource')) counts.sharedTags++;
-
-        // Filter active reasons based on activeFilters
-        const activeReasons = reasons.filter(r => {
-          if (r.type === 'explicit') return activeFilters.explicit;
-          if (r.type === 'content-mention') return activeFilters.contentMentions;
-          if (r.type === 'shared-tag' || r.type === 'shared-resource') return activeFilters.sharedTags;
-          return true;
-        });
-
-        // Determine primary type among ACTIVE reasons (or fallback to primary available reason)
-        const reasonsToType = activeReasons.length > 0 ? activeReasons : reasons;
-        let primaryType = 'shared-tag';
-        if (reasonsToType.some(r => r.type === 'explicit')) {
-          primaryType = 'explicit';
-        } else if (reasonsToType.some(r => r.type === 'content-mention')) {
-          primaryType = 'content-mention';
-        } else if (reasonsToType.some(r => r.type === 'shared-tag')) {
-          primaryType = 'shared-tag';
-        } else {
-          primaryType = 'shared-resource';
-        }
-
-        const primaryReason = reasonsToType.find(r => r.type === primaryType) || reasonsToType[0];
-        const isVisible = activeReasons.length > 0;
-
-        const edgeObj = {
-          id: `edge-${key}`,
-          source: nodeA.id,
-          target: nodeB.id,
-          type: primaryType,
-          types: availableTypes,
-          label: primaryReason.label,
-          sharedTags,
-          allReasons: reasons.map(r => r.label),
-          visible: isVisible
-        };
-
-        allEdges.push(edgeObj);
-
-        if (isVisible) {
-          nodeA.linkCount++;
-          nodeB.linkCount++;
-        }
-      }
-    }
-  }
-
-  // Only return active/visible edges in edges array to satisfy exclusion of unselected relationship types
-  const edges = allEdges.filter(e => e.visible);
-
-  return {
-    nodes,
-    edges,
-    allEdges,
-    counts,
-    filters: activeFilters,
-    connectionRules: [
-      {
-        type: 'explicit',
-        label: 'Explicit Note Link',
-        description: 'Direct note reference chosen in the note editor or [[wikilink]] in markdown.'
-      },
-      {
-        type: 'content-mention',
-        label: 'Content Reference',
-        description: 'Note body references the title of another note.'
-      },
-      {
-        type: 'shared-tag',
-        label: 'Shared Tags',
-        description: 'Notes categorized under one or more identical #tags.'
-      },
-      {
-        type: 'shared-resource',
-        label: 'Shared Resource',
-        description: 'Notes citing the exact same external web reference or documentation URL.'
-      }
-    ]
-  };
 }
 
 module.exports = {
   findUserByEmail,
   findUserById,
+  reserveAiRequest,
   createUser,
   updateUserPreferences,
   findNotes,

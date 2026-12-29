@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { ConfirmModal } from '../components/ConfirmModal';
 
-export function SettingsPage() {
-  const { user, logout, updatePreferences } = useAuth();
+export function SettingsPage({ onSignOut }) {
+  const { user, updatePreferences } = useAuth();
   const [theme, setTheme] = useState(user?.preferences?.theme || 'obsidian');
   const [defaultSort, setDefaultSort] = useState(user?.preferences?.defaultSort || 'updatedAt_desc');
   const [graphShowSharedTags, setGraphShowSharedTags] = useState(
@@ -14,23 +13,6 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [error, setError] = useState(null);
-  const [showSignoutModal, setShowSignoutModal] = useState(false);
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await api.getSettings();
-        if (res.settings) {
-          setTheme(res.settings.theme || 'obsidian');
-          setDefaultSort(res.settings.defaultSort || 'updatedAt_desc');
-          setGraphShowSharedTags(res.settings.graphShowSharedTags ?? true);
-        }
-      } catch (err) {
-        console.warn('Could not load settings:', err);
-      }
-    }
-    load();
-  }, []);
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
@@ -52,11 +34,6 @@ export function SettingsPage() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleSignOutConfirm = async () => {
-    setShowSignoutModal(false);
-    await logout();
   };
 
   return (
@@ -178,23 +155,13 @@ export function SettingsPage() {
             id="settings-signout-btn"
             type="button"
             className="btn btn-danger btn-sm"
-            onClick={() => setShowSignoutModal(true)}
+            onClick={onSignOut}
           >
-            Sign Out
+            Sign out
           </button>
         </div>
       </form>
 
-      {/* Sign Out Confirmation Modal */}
-      <ConfirmModal
-        isOpen={showSignoutModal}
-        title="Sign Out"
-        message="Are you sure you want to sign out from your Multi Vault workspace?"
-        confirmText="Sign Out"
-        isDanger={true}
-        onConfirm={handleSignOutConfirm}
-        onCancel={() => setShowSignoutModal(false)}
-      />
     </div>
   );
 }

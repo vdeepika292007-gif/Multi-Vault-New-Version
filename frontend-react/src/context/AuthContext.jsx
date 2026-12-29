@@ -11,6 +11,7 @@ export function AuthProvider({ children }) {
 
   // Check auth session on boot
   useEffect(() => {
+    let active = true;
     async function loadUser() {
       if (!token) {
         setLoading(false);
@@ -18,20 +19,23 @@ export function AuthProvider({ children }) {
       }
       try {
         const res = await api.getMe();
+        if (!active) return;
         setUser(res.user);
         if (res.user?.preferences?.theme) {
           document.body.setAttribute('data-theme', res.user.preferences.theme);
         }
       } catch (err) {
+        if (!active) return;
         console.warn('Session expired or invalid, logging out.', err);
         api.setToken('');
         setTokenState('');
         setUser(null);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
     loadUser();
+    return () => { active = false; };
   }, [token]);
 
   const login = async (email, password) => {
@@ -68,15 +72,20 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const logout = async () => {
-    try {
-      await api.logout();
-    } finally {
-      api.setToken('');
-      setTokenState('');
-      setUser(null);
-      document.body.removeAttribute('data-theme');
-    }
+  const openDemo = async () => {
+    const res = await api.openDemo();
+    api.setToken(res.token);
+    setTokenState(res.token);
+    setUser(res.user);
+    document.body.dataset.theme = res.user.preferences.theme;
+  };
+
+  const logout = () => {
+    api.logout();
+    api.setToken('');
+    setTokenState('');
+    setUser(null);
+    document.body.removeAttribute('data-theme');
   };
 
   const updatePreferences = (newPrefs) => {
@@ -99,6 +108,7 @@ export function AuthProvider({ children }) {
         login,
         register,
         logout,
+        openDemo,
         updatePreferences,
         isAuthenticated: !!user
       }}

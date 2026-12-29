@@ -2,55 +2,50 @@ const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
 
-const dbState = {
-  connected: false,
-  mode: 'uninitialized', // 'mongodb' | 'embedded'
-  uri: '',
-  error: null
-};
+const embeddedFile = process.env.VAULT_DATA_FILE || path.join(__dirname, '..', '..', 'data', 'multivault_db.json');
+const dbState = { connected: false, mode: 'uninitialized' };
+let connectionAttempt;
 
-async function connectDB() {
-  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/multivault';
-  dbState.uri = uri;
+function useEmbeddedStorage() {
+  fs.mkdirSync(path.dirname(embeddedFile), { recursive: true });
+  Object.assign(dbState, { connected: true, mode: 'embedded' });
+}
 
-  // Ensure data directory exists for embedded store fallback
-  const dataDir = path.join(__dirname, '..', '..', 'data');
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
+async function initialize() {
+  const uri = process.env.MONGODB_URI;
+  const production = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+  if (!uri && production) throw new Error('MONGODB_URI is required in production.');
+  if (!production && process.env.VAULT_DATA_FILE) {
+    useEmbeddedStorage();
+    return dbState;
   }
 
   try {
-    console.log(`[Database] Attempting connection to MongoDB at: ${uri}`);
-    await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 2000,
-      connectTimeoutMS: 2500
+    await mongoose.connect(uri || 'mongodb://127.0.0.1:27017/multivault', {
+      serverSelectionTimeoutMS: production ? 5000 : 2000
     });
-    dbState.connected = true;
-    dbState.mode = 'mongodb';
-    console.log('[Database] Successfully connected to MongoDB via Mongoose.');
-  } catch (err) {
-    dbState.connected = true;
-    dbState.mode = 'embedded';
-    dbState.error = err.message;
-    console.warn(`[Database] Notice: Standalone MongoDB server was not reachable (${err.message}).`);
-    console.log('[Database] Activated robust local embedded persistence layer (data/multivault_db.json).');
-    console.log('[Database] Note: All models, validations, relationships, and queries remain 100% active and persistent.');
+    Object.assign(dbState, { connected: true, mode: 'mongodb' });
+    console.log('[Database] Connected to MongoDB.');
+  } catch (error) {
+    if (production || uri) throw error;
+    useEmbeddedStorage();
+    console.info('[Database] Using local embedded storage.');
   }
-
   return dbState;
 }
 
-function getDbStatus() {
-  return {
-    connected: dbState.connected,
-    mode: dbState.mode,
-    uri: dbState.mode === 'mongodb' ? dbState.uri : 'local: embedded storage (data/multivault_db.json)',
-    error: dbState.error
-  };
+function connectDB() {
+  connectionAttempt ??= initialize().catch(error => {
+    connectionAttempt = undefined;
+    throw error;
+  });
+  return connectionAttempt;
 }
 
-module.exports = {
-  connectDB,
-  getDbStatus,
-  dbState
-};
+function getDbStatus() {
+  return { ...dbState, connected: dbState.mode === 'mongodb'
+    ? mongoose.connection.readyState === 1
+    : dbState.connected };
+}
+
+module.exports = { connectDB, getDbStatus, dbState, embeddedFile };

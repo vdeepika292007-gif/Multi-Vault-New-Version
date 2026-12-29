@@ -3,10 +3,8 @@ const router = express.Router();
 const { authenticateToken } = require('../middleware/auth');
 const { getDashboardMetrics, getGraphData } = require('../data/store');
 
-router.use(authenticateToken);
-
 // Dashboard metrics: real counts, recent notes, journal status
-router.get('/dashboard', async (req, res, next) => {
+router.get('/dashboard', authenticateToken, async (req, res, next) => {
   try {
     const userId = req.user?.id || req.user?._id || req.userId;
     const metrics = await getDashboardMetrics(userId);
@@ -17,7 +15,7 @@ router.get('/dashboard', async (req, res, next) => {
 });
 
 // Knowledge graph: nodes, edges, connection rules, with optional relationship filters
-router.get('/graph', async (req, res, next) => {
+router.get('/graph', authenticateToken, async (req, res, next) => {
   try {
     const filters = {};
     if (req.query.explicit !== undefined) filters.explicit = req.query.explicit === 'true';
@@ -26,7 +24,8 @@ router.get('/graph', async (req, res, next) => {
     if (req.query.sharedTags !== undefined) filters.sharedTags = req.query.sharedTags === 'true';
     if (req.query.tags !== undefined) filters.sharedTags = req.query.tags === 'true';
 
-    const graph = await getGraphData(req.user.id, filters);
+    if (req.query.sharedResources !== undefined) filters.sharedResources = req.query.sharedResources === 'true';
+    const graph = await getGraphData(req.user.id, filters, { compact: req.query.compact === 'true' });
     return res.status(200).json(graph);
   } catch (err) {
     next(err);

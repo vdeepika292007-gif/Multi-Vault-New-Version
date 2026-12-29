@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MindWorld } from '../components/MindWorld';
 import { api } from '../services/api';
 import { NotesIcon, TagIcon, JournalIcon, GraphIcon, PlusIcon } from '../components/Icons';
 
@@ -101,8 +102,9 @@ export function DashboardPage({ onNewNote, onOpenNote, onOpenJournal, onOpenGrap
       )}
 
       {/* Welcome Banner */}
-      <div className="card" style={{
-        background: 'linear-gradient(135deg, rgba(33, 29, 44, 0.9) 0%, rgba(18, 16, 25, 0.9) 100%)',
+      <div className="card dashboard-welcome" style={{
+        background: 'radial-gradient(ellipse at 82% 0%, #3b285b, transparent 70%), var(--color-surface)',
+        padding: 'clamp(18px, 4vw, 32px)',
         border: '1px solid var(--color-border)',
         display: 'flex',
         justifyContent: 'space-between',
@@ -110,11 +112,12 @@ export function DashboardPage({ onNewNote, onOpenNote, onOpenJournal, onOpenGrap
         flexWrap: 'wrap',
         gap: 16
       }}>
+        <MindWorld className="dashboard-world" />
         <div>
-          <h2 style={{ fontSize: 22, marginBottom: 6 }}>Welcome to your Personal Vault</h2>
-          <p style={{ fontSize: 14 }}>Today is <strong style={{ color: 'var(--color-text)' }}>{todayStr}</strong>. Keep your thoughts, knowledge, and daily reflections connected.</p>
+          <h2 style={{ fontSize: 'clamp(24px, 4vw, 36px)', marginBottom: 6 }}>Your vault</h2>
+          <p style={{ fontSize: 14 }}>{todayStr}</p>
         </div>
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           <button id="dash-new-note-btn" className="btn btn-primary" onClick={() => onNewNote('dashboard')}>
             <PlusIcon size={16} />
             <span>Create Note</span>
@@ -137,6 +140,14 @@ export function DashboardPage({ onNewNote, onOpenNote, onOpenJournal, onOpenGrap
           id="metric-notes-card"
           className="card card-interactive"
           onClick={onOpenNotes}
+          role="button"
+          tabIndex={0}
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onOpenNotes();
+            }
+          }}
           style={{ cursor: 'pointer' }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
@@ -156,6 +167,14 @@ export function DashboardPage({ onNewNote, onOpenNote, onOpenJournal, onOpenGrap
           id="metric-tags-card"
           className="card card-interactive"
           onClick={onOpenTags}
+          role="button"
+          tabIndex={0}
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onOpenTags();
+            }
+          }}
           style={{ cursor: 'pointer' }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
@@ -175,6 +194,14 @@ export function DashboardPage({ onNewNote, onOpenNote, onOpenJournal, onOpenGrap
           id="metric-journal-card"
           className="card card-interactive"
           onClick={onOpenJournal}
+          role="button"
+          tabIndex={0}
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onOpenJournal();
+            }
+          }}
           style={{ cursor: 'pointer' }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
@@ -194,6 +221,14 @@ export function DashboardPage({ onNewNote, onOpenNote, onOpenJournal, onOpenGrap
           id="metric-graph-card"
           className="card card-interactive"
           onClick={onOpenGraph}
+          role="button"
+          tabIndex={0}
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onOpenGraph();
+            }
+          }}
           style={{ cursor: 'pointer' }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>

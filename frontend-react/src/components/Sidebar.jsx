@@ -7,12 +7,13 @@ import {
   TagIcon,
   SettingsIcon,
   PlusIcon,
-  CloseIcon
+  CloseIcon,
+  SignOutIcon
 } from './Icons';
 import { useAuth } from '../context/AuthContext';
 
-export function Sidebar({ currentTab, setTab, onNewNote, isOpen, onClose }) {
-  const { user } = useAuth();
+export function Sidebar({ currentTab, setTab, onNewNote, isOpen, onClose, onSignOut }) {
+  const { user, token } = useAuth();
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: DashboardIcon },
@@ -51,7 +52,7 @@ export function Sidebar({ currentTab, setTab, onNewNote, isOpen, onClose }) {
           </div>
           <div>
             <div style={{ fontWeight: 700, fontSize: 16, letterSpacing: '-0.02em', color: 'var(--color-text)' }}>Multi Vault</div>
-            <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>Obsidian Edition</div>
+            <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>{token.startsWith('local:') ? 'Browser vault' : 'Personal workspace'}</div>
           </div>
         </div>
 
@@ -61,7 +62,7 @@ export function Sidebar({ currentTab, setTab, onNewNote, isOpen, onClose }) {
           onClick={onClose}
           id="close-sidebar-btn"
           aria-label="Close navigation"
-          style={{ display: 'none', padding: 4 }}
+          style={{ padding: 4 }}
         >
           <CloseIcon size={18} />
         </button>
@@ -91,6 +92,7 @@ export function Sidebar({ currentTab, setTab, onNewNote, isOpen, onClose }) {
               key={item.id}
               id={`nav-${item.id}`}
               className={`nav-item ${isActive ? 'active' : ''}`}
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => handleNav(item.id)}
             >
               <Icon size={18} color={isActive ? 'var(--color-primary-hover)' : 'currentColor'} />
@@ -102,37 +104,36 @@ export function Sidebar({ currentTab, setTab, onNewNote, isOpen, onClose }) {
 
       {/* User profile footer */}
       {user && (
-        <div style={{
-          marginTop: 'auto',
-          paddingTop: 16,
-          borderTop: '1px solid var(--color-border)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10
-        }}>
-          <div style={{
-            width: 32,
-            height: 32,
-            borderRadius: '50%',
-            backgroundColor: 'var(--color-surface-raised)',
-            border: '1px solid var(--color-border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 13,
-            fontWeight: 600,
-            color: 'var(--color-primary-hover)'
-          }}>
-            {(user.name || 'U').charAt(0).toUpperCase()}
-          </div>
-          <div style={{ overflow: 'hidden', flex: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user.name}
+        <div className="sidebar-account">
+          <div className="sidebar-profile">
+            <div style={{
+              width: 32,
+              height: 32,
+              borderRadius: '50%',
+              backgroundColor: 'var(--color-surface-raised)',
+              border: '1px solid var(--color-border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 13,
+              fontWeight: 600,
+              color: 'var(--color-primary-hover)'
+            }}>
+              {(user.name || 'U').charAt(0).toUpperCase()}
             </div>
-            <div style={{ fontSize: 11, color: 'var(--color-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {user.email}
+            <div style={{ overflow: 'hidden', flex: 1 }}>
+              <div style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {user.name}
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--color-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {user.email}
+              </div>
             </div>
           </div>
+          <button id="sidebar-signout-btn" className="nav-item sidebar-signout" type="button" onClick={onSignOut}>
+            <SignOutIcon size={17} />
+            <span>Sign out</span>
+          </button>
         </div>
       )}
     </aside>

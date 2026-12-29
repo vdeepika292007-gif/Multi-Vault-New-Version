@@ -1,4 +1,7 @@
+require('./configure-test-storage');
+
 const assert = require('assert');
+const mongoose = require('mongoose');
 const http = require('http');
 const store = require('../src/data/store');
 const { app } = require('../src/server');
@@ -206,5 +209,5 @@ async function runDashboardTests() {
 
 runDashboardTests().catch(err => {
   console.error('\n❌ Dashboard test failed:', err);
-  process.exit(1);
-});
+  process.exitCode = 1;
+}).finally(() => mongoose.disconnect());

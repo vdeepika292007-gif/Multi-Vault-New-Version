@@ -1,130 +1,50 @@
-# Multi Vault — Personal Knowledge Workspace
+# Multi Vault
 
-**Version:** 1.0  
-**Design Aesthetic:** Obsidian Vault (Dark Charcoal `#0D0B12`, Deep Surfaces `#121019`, Violet Accent `#8B5CF6`)  
-**Frontends:** React (complete & verified), Angular (Phase 5), Vue.js (Phase 6)  
-**Backend:** Node.js + Express REST API with MongoDB / Mongoose & local embedded fallback  
+[Open the live Multi Vault website](https://multi-vault-woad.vercel.app/)
 
----
+Multi Vault is a personal workspace for notes, tags, and a daily journal. The Knowledge Graph connects notes through links, mentions, shared tags, and shared source URLs. Search by title or tag, switch between Map and List, or use 3D mode to rotate the map. Select a note to preview it and inspect the reasons for each connection.
 
-## 🏛️ Project Overview
+## Local review
 
-**Multi Vault** is a calm, polished, privacy-first personal knowledge workspace built from scratch. It features:
-- **Authentication:** Registration, login, logout, secure bcrypt password hashing, and user data isolation.
-- **Dashboard:** Real, non-fictional metrics (total notes, active tags, journal count, today's journal status) and recent note shortcuts.
-- **Notes CRUD:** Full markdown/text note creation, editing, tagging, linking to other notes, sorting, and unsaved changes protection.
-- **Tags Management:** Normalized tag taxonomy (`#tag`), counts, and instant filter navigation.
-- **Daily Journal:** Strict 1-entry-per-user-per-day enforcement via unique database compound indexes, date stepping, and history navigation.
-- **Knowledge Graph:** Interactive SVG network showing explicit note connections and shared tag relationships, with an accessible list view alternative.
-- **Settings:** Working preferences for themes (Obsidian, Classic Dark, Violet Night), default sort orders, and session management.
+Use Node.js 24 and npm. From the repository root, open two PowerShell terminals.
 
----
+In the first terminal:
 
-## 📁 Repository Structure
-
-```text
-Multi Vault New Version/
-├── backend/                  # Node.js + Express REST API
-│   ├── src/
-│   │   ├── config/           # Database configuration (MongoDB & embedded fallback)
-│   │   ├── models/           # Mongoose models (User, Note, JournalEntry)
-│   │   ├── middleware/       # Auth (JWT) & Error handling
-│   │   ├── routes/           # REST endpoints (/api/health, /auth, /notes, /tags, etc.)
-│   │   └── server.js         # Express app initialization
-│   ├── test/                 # Automated test suite (15/15 tests passing)
-│   └── package.json
-├── frontend-react/           # React + Vite Single-Page Application
-│   ├── src/
-│   │   ├── components/       # Reusable UI (Sidebar, Header, ConfirmModal, Icons)
-│   │   ├── context/          # AuthContext for session & theme management
-│   │   ├── pages/            # Dashboard, Notes, Editor, Journal, Graph, Tags, Settings
-│   │   ├── services/         # Centralized API service
-│   │   ├── App.jsx           # App shell and routing
-│   │   └── index.css         # Obsidian Vault design system tokens & styles
-│   └── package.json
-├── docs/                     # Project Specifications & Tracking
-│   ├── PRD.md                # Product Requirements Document
-│   ├── TRD.md                # Technical Requirements Document
-│   ├── DESIGN_SPEC.md        # Obsidian Vault Design Tokens & Layout Spec
-│   ├── IMPLEMENTATION_PROMPT.md
-│   └── learning-log.md       # Incremental phase log and verification records
-├── .gitignore                # Protects secrets, node_modules, and build outputs
-└── README.md
-```
-
----
-
-## 🚀 Quick Start Guide
-
-### 1. Prerequisites
-- **Node.js**: v18+ (tested on `v24.22.1`)
-- **npm**: v9+ (tested on `11.19.1`)
-
-### 2. Start the Backend API
 ```powershell
-cd "c:\Users\Vijaykumar\OneDrive\Desktop\Multi Vault New Version\backend"
-npm install
+cd backend
+npm ci
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 npm start
 ```
-The REST API runs at `http://localhost:5000`.  
-Check health status at: `http://localhost:5000/api/health`
 
-### 3. Start the React Frontend
+Set `JWT_SECRET` in `backend/.env` to a random value of at least 32 characters. The API uses MongoDB when available and supports embedded file storage for local development. Set `MONGODB_URI` to select a specific MongoDB database.
+
+In the second terminal:
+
 ```powershell
-cd "c:\Users\Vijaykumar\OneDrive\Desktop\Multi Vault New Version\frontend-react"
-npm install
+cd frontend-react
+npm ci
 npm run dev
 ```
-Open your browser and navigate to: `http://localhost:5173`
 
----
+Open [the local workspace](http://127.0.0.1:5173). Select **Explore the demo vault** to try the graph with sample notes. Demo edits stay in the current browser. Create an account to use the backend instead.
 
-## 🧪 Automated Testing
+## API
 
-Multi Vault includes a 15-point automated regression test suite covering:
-- Health check endpoint
-- User registration and login
-- Prevention of duplicate email accounts (HTTP 409)
-- Unauthenticated route rejection (HTTP 401)
-- User-to-user data isolation
-- Note creation, searching, tag filtering, updates, and deletion
-- Tag aggregation and metrics
-- Unique Daily Journal upsert constraint (`{ userId, entryDate }`)
-- Real dashboard calculations
-- Knowledge graph edge computation (explicit links & shared tags)
-- Settings updates and retrieval
+Requests to `GET /api/graph` require the vault account’s bearer token. `GET /api/graph?compact=true` returns note metadata, relationship counts, and typed connection reasons. Use `GET /api/notes/:id` for the selected note’s body. The graph accepts the Boolean query parameters `explicit`, `contentMentions`, `sharedTags`, and `sharedResources`.
 
-To execute the test suite:
-```powershell
-cd "c:\Users\Vijaykumar\OneDrive\Desktop\Multi Vault New Version\backend"
-npm test
-```
-*Result: 15 / 15 tests passed.*
+`GET /api/health` reports API and storage status.
 
----
+## AI connection suggestions
 
-## 🎨 Design Tokens
+Sign in to a vault account, open Knowledge Graph, select a note, and choose **Suggest connections**. The vault sends the selected note and up to 12 candidate excerpts to OpenAI when you click the button. Suggested notes open in the inspector so you can review the reason before creating a link in the editor.
 
-| Token | Hex | Usage |
-|---|---|---|
-| `--color-bg` | `#0D0B12` | Obsidian Main Background |
-| `--color-sidebar` | `#121019` | Left Navigation Sidebar (240px) |
-| `--color-surface` | `#191622` | Cards & Editor Background |
-| `--color-surface-raised` | `#211D2C` | Modals, Dropdowns & Menus |
-| `--color-border` | `#342D43` | Borders & Dividers |
-| `--color-primary` | `#8B5CF6` | Primary Violet Accent |
-| `--color-primary-hover` | `#A78BFA` | Interactive Violet Hover |
-| `--color-primary-soft` | `#2A2040` | Selected Item Highlights |
-| `--color-text` | `#F5F3FA` | Primary Readable Typography |
-| `--color-text-secondary` | `#B7B0C6` | Supporting Descriptions |
-| `--color-text-muted` | `#898196` | Metadata & Timestamps |
-| `--color-success` | `#4ADE80` | Save confirmation & active states |
-| `--color-danger` | `#F87171` | Delete & destructive actions |
+For local use, add `OPENAI_API_KEY` to the git-ignored `backend/.env` and restart the API. You can [create a project key in the OpenAI Platform](https://platform.openai.com/api-keys). For Vercel, set `OPENAI_API_KEY` in the project environment variables. The optional `OPENAI_MODEL` can override the default. Set `VAULT_AI_ALLOWED_EMAILS` to a comma-separated list of account emails if you want to limit AI access on a shared deployment.
 
----
+## Verification
 
-## 📚 Documentation
-- [PRD.md](file:///c:/Users/Vijaykumar/OneDrive/Desktop/Multi%20Vault%20New%20Version/docs/PRD.md)
-- [TRD.md](file:///c:/Users/Vijaykumar/OneDrive/Desktop/Multi%20Vault%20New%20Version/docs/TRD.md)
-- [DESIGN_SPEC.md](file:///c:/Users/Vijaykumar/OneDrive/Desktop/Multi%20Vault%20New%20Version/docs/DESIGN_SPEC.md)
-- [Learning Log](file:///c:/Users/Vijaykumar/OneDrive/Desktop/Multi%20Vault%20New%20Version/docs/learning-log.md)
+From `frontend-react`, run `npm run build`. From `backend`, run `npm test` and `node test/e2e-workflow.test.js`. These tests use temporary embedded storage by default. To exercise MongoDB, set `MONGODB_URI` in your shell to a dedicated test database before running them.
+
+## Vercel
+
+Use the repository root as the project root. The checked-in configuration builds the React frontend and routes same-origin API calls to the Express handler. Set a random `JWT_SECRET` and a persistent `MONGODB_URI` in Vercel before deploying. Database outages in the hosted API return an error to the client, so edits cannot silently redirect to browser storage.

@@ -1,4 +1,15 @@
-const API_BASE = '/api';
+import { handleLocalRequest } from './localVault';
+
+const configuredApiUrl = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const API_BASE = `${configuredApiUrl}/api`;
+
+function shouldUseLocalVaultDirectly() {
+  if (configuredApiUrl) return false;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+    return true;
+  }
+  return false;
+}
 
 function getToken() {
   return localStorage.getItem('multivault_token') || '';
@@ -14,19 +25,34 @@ function setToken(token) {
 
 async function request(endpoint, options = {}) {
   const token = getToken();
+
+  if (shouldUseLocalVaultDirectly() || token.startsWith('local:')) {
+    return handleLocalRequest(endpoint, options, token);
+  }
+
   const headers = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {})
   };
 
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body ? JSON.stringify(options.body) : undefined
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${endpoint}`, {
+      method: options.method || 'GET',
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: options.signal
+    });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('The vault API is unreachable. Check your connection and try again.');
+  }
 
-  const data = await response.json().catch(() => ({}));
+  if (!(response.headers.get('content-type') || '').includes('application/json')) {
+    throw new Error('The vault API returned an unexpected response. Try again shortly.');
+  }
+  const data = await response.json();
 
   if (!response.ok) {
     const errorMsg = data.error || `HTTP error ${response.status}`;
@@ -44,26 +70,26 @@ export const api = {
   setToken,
 
   // Auth
+  openDemo: () => handleLocalRequest('/auth/demo', { method: 'POST' }),
   register: (name, email, password) =>
     request('/auth/register', { method: 'POST', body: { name, email, password } }),
   login: (email, password) =>
     request('/auth/login', { method: 'POST', body: { email, password } }),
   logout: () => {
-    setToken('');
     return request('/auth/logout', { method: 'POST' }).catch(() => ({}));
   },
   getMe: () => request('/auth/me'),
 
   // Notes
-  getNotes: (params = {}) => {
+  getNotes: (params = {}, signal) => {
     const query = new URLSearchParams();
     if (params.search) query.set('search', params.search);
     if (params.tag) query.set('tag', params.tag);
     if (params.sort) query.set('sort', params.sort);
     const qs = query.toString();
-    return request(`/notes${qs ? `?${qs}` : ''}`);
+    return request(`/notes${qs ? `?${qs}` : ''}`, { signal });
   },
-  getNote: (id) => request(`/notes/${id}`),
+  getNote: (id, signal) => request(`/notes/${id}`, { signal }),
   createNote: (noteData) =>
     request('/notes', { method: 'POST', body: noteData }),
   updateNote: (id, updates) =>
@@ -72,7 +98,7 @@ export const api = {
     request(`/notes/${id}`, { method: 'DELETE' }),
 
   // Tags
-  getTags: () => request('/tags'),
+  getTags: (signal) => request('/tags', { signal }),
 
   // Daily Journal
   getJournalEntry: (date) => request(`/journal?date=${date}`),
@@ -80,14 +106,20 @@ export const api = {
   saveJournalEntry: (date, content, linkedNoteIds = []) =>
     request(`/journal/${date}`, { method: 'PUT', body: { content, linkedNoteIds } }),
 
-  getGraph: (filters = {}) => {
+  getGraph: (filters = {}, signal) => {
     const query = new URLSearchParams();
     if (filters.explicit !== undefined) query.set('explicit', String(filters.explicit));
     if (filters.contentMentions !== undefined) query.set('contentMentions', String(filters.contentMentions));
     if (filters.sharedTags !== undefined) query.set('sharedTags', String(filters.sharedTags));
+    if (filters.sharedResources !== undefined) query.set('sharedResources', String(filters.sharedResources));
+    if (filters.compact) query.set('compact', 'true');
     const qs = query.toString();
-    return request(`/graph${qs ? `?${qs}` : ''}`);
+    return request(`/graph${qs ? `?${qs}` : ''}`, { signal });
   },
+
+  getAiStatus: (signal) => request('/ai/status', { signal }),
+  suggestGraphConnections: (noteId, signal) =>
+    request('/ai/connections', { method: 'POST', body: { noteId }, signal }),
 
   // Settings
   getSettings: () => request('/settings'),

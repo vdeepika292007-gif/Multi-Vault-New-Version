@@ -20,6 +20,7 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Password is required']
     },
+    aiNextRequestAt: { type: Date, select: false },
     preferences: {
       theme: {
         type: String,
@@ -46,6 +47,7 @@ const userSchema = new mongoose.Schema(
 userSchema.methods.toJSON = function () {
   const obj = this.toObject();
   delete obj.passwordHash;
+  delete obj.aiNextRequestAt;
   return obj;
 };
 

@@ -1,4 +1,7 @@
+require('./configure-test-storage');
+
 const assert = require('assert');
+const mongoose = require('mongoose');
 const { app } = require('../src/server');
 const { connectDB } = require('../src/config/db');
 
@@ -231,5 +234,5 @@ async function runTests() {
 
 runTests().catch(err => {
   console.error('\n❌ Test suite failed:', err);
-  process.exit(1);
-});
+  process.exitCode = 1;
+}).finally(() => mongoose.disconnect());

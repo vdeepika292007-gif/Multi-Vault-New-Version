@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { SearchIcon, PlusIcon, TagIcon, TrashIcon, ExternalLinkIcon } from '../components/Icons';
 import { ConfirmModal } from '../components/ConfirmModal';
 
 export function NotesPage({ onNewNote, onOpenNote, onNoteDeleted, initialTag = '', initialSearch = '', refreshTrigger = 0 }) {
+  const { user } = useAuth();
   const [notes, setNotes] = useState([]);
   const [tags, setTags] = useState([]);
   const [search, setSearch] = useState(initialSearch);
   const [selectedTag, setSelectedTag] = useState(initialTag);
-  const [sort, setSort] = useState('updatedAt_desc');
+  const [sort, setSort] = useState(user?.preferences?.defaultSort || 'updatedAt_desc');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -16,25 +18,24 @@ export function NotesPage({ onNewNote, onOpenNote, onNoteDeleted, initialTag = '
   const [deleteNoteId, setDeleteNoteId] = useState(null);
   const [deleteNoteTitle, setDeleteNoteTitle] = useState('');
 
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      const [notesRes, tagsRes] = await Promise.all([
-        api.getNotes({ search, tag: selectedTag, sort }),
-        api.getTags()
-      ]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    setError(null);
+    Promise.all([
+      api.getNotes({ search, tag: selectedTag, sort }, signal),
+      api.getTags(signal)
+    ]).then(([notesRes, tagsRes]) => {
+      if (signal.aborted) return;
       setNotes(notesRes.notes || []);
       setTags(tagsRes.tags || []);
-      setError(null);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadData();
+    }).catch(err => {
+      if (!signal.aborted) setError(err.message);
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
   }, [search, selectedTag, sort, refreshTrigger]);
 
   const handleDeleteConfirm = async () => {
@@ -42,12 +43,12 @@ export function NotesPage({ onNewNote, onOpenNote, onNoteDeleted, initialTag = '
     try {
       await api.deleteNote(deleteNoteId);
       setDeleteNoteId(null);
-      loadData();
       if (onNoteDeleted) {
         onNoteDeleted();
       }
     } catch (err) {
-      alert(`Failed to delete note: ${err.message}`);
+      setDeleteNoteId(null);
+      setError(err.message);
     }
   };
 
@@ -164,7 +165,7 @@ export function NotesPage({ onNewNote, onOpenNote, onNoteDeleted, initialTag = '
       ) : (
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
           gap: 16
         }}>
           {notes.map((note) => (

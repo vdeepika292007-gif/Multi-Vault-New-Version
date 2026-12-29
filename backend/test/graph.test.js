@@ -1,4 +1,7 @@
+require('./configure-test-storage');
+
 const assert = require('assert');
+const mongoose = require('mongoose');
 const { connectDB } = require('../src/config/db');
 const {
   createUser,
@@ -228,7 +231,7 @@ async function testKnowledgeGraph() {
     tags: ['learning', 'robotics']
   });
   const graphTags = await getGraphData(uCId);
-  const sharedTagEdge = graphTags.edges.find(e => (e.types || [e.type]).includes('shared-tag') && (e.source === nC3._id || e.target === nC3._id) && (e.source === nC4._id || e.target === nC4._id));
+  const sharedTagEdge = graphTags.edges.find(e => (e.types || [e.type]).includes('shared-tag') && (e.source === String(nC3._id) || e.target === String(nC3._id)) && (e.source === String(nC4._id) || e.target === String(nC4._id)));
   assert.ok(sharedTagEdge, 'Shared tag #learning should connect nC3 and nC4');
   console.log('✓ 16. Multi-word tag normalization verified: shared tag #learning detected');
 
@@ -254,12 +257,35 @@ async function testKnowledgeGraph() {
   assert.strictEqual(graphD.counts.total, 0);
   console.log('✓ 17. Zero matches verification: 3 unrelated notes have strictly 0 connections');
 
+  // 18. A compact graph keeps the relationship reasons and omits note bodies.
+  const sourceUrl = 'https://example.org/Research';
+  const first = await createNote({
+    userId: uDId, title: 'Research Plan', content: 'Private body', tags: ['research'], resourceUrl: sourceUrl
+  });
+  const second = await createNote({
+    userId: uDId, title: 'Reading List', content: 'See [[Research Plan|plan]].',
+    tags: ['research'], resourceUrl: sourceUrl
+  });
+  const compact = await getGraphData(uDId, {
+    explicit: false, contentMentions: false, sharedTags: false, sharedResources: true
+  }, { compact: true });
+  const ids = [String(first._id), String(second._id)].sort();
+  const connection = compact.allEdges.find(edge => {
+    return [edge.source, edge.target].sort().every((id, index) => id === ids[index]);
+  });
+  assert.deepStrictEqual(connection.types, ['explicit', 'shared-tag', 'shared-resource']);
+  assert.strictEqual(connection.type, 'shared-resource');
+  assert.strictEqual(connection.visible, true);
+  assert.ok(connection.reasons.some(reason => reason.label.includes('Wikilink')));
+  assert.ok(compact.nodes.every(node => !Object.hasOwn(node, 'content')));
+  console.log('✓ 18. Compact graph omits note bodies and supports shared sources independently');
+
   console.log('======================================================');
-  console.log('  ALL KNOWLEDGE GRAPH DYNAMIC TESTS PASSED (17/17)    ');
+  console.log('  ALL KNOWLEDGE GRAPH DYNAMIC TESTS PASSED (18/18)    ');
   console.log('======================================================');
 }
 
 testKnowledgeGraph().catch(err => {
   console.error('Test error:', err);
-  process.exit(1);
-});
+  process.exitCode = 1;
+}).finally(() => mongoose.disconnect());
